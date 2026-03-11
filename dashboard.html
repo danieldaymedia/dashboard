@@ -1,0 +1,1238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <meta name="apple-mobile-web-app-title" content="Day Dashboard">
+    <title>Day Dashboard</title>
+
+    <!-- Google Identity Services -->
+    <script src="https://accounts.google.com/gsi/client" async></script>
+    <!-- MSAL.js for Microsoft -->
+    <script src="https://alcdn.msauth.net/browser/2.38.0/js/msal-browser.min.js"></script>
+
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        :root {
+            --bg:              #07090F;
+            --surface:         #0F1320;
+            --surface2:        #171E2E;
+            --surface3:        #1E2840;
+            --border:          #1E2A3A;
+            --border-bright:   #2A3A50;
+            --text:            #EDF2F7;
+            --text-dim:        #94A3B8;
+            --text-muted:      #4A5568;
+            --red:             #EF4444;
+
+            /* Calendar palette */
+            --cal-work:        #3B82F6;
+            --cal-training:    #10B981;
+            --cal-media:       #F59E0B;
+            --cal-bwork:       #8B5CF6;
+            --cal-family:      #EC4899;
+            --cal-outlook:     #0EA5E9;
+
+            --font: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', system-ui, sans-serif;
+        }
+
+        html, body {
+            width: 100%; height: 100%;
+            overflow: hidden;
+            background: var(--bg);
+            color: var(--text);
+            font-family: var(--font);
+            -webkit-font-smoothing: antialiased;
+            -webkit-text-size-adjust: none;
+        }
+
+        /* ─── APP SHELL ─────────────────────────────────── */
+        #app {
+            display: grid;
+            grid-template-rows: 70px 1fr 42px;
+            height: 100dvh;  /* dvh = dynamic viewport height, respects browser chrome */
+            width: 100dvw;
+            max-height: 100dvh;
+            overflow: hidden;
+        }
+
+        /* ─── HEADER ─────────────────────────────────────── */
+        #header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 16px;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            gap: 12px;
+            min-height: 0;
+        }
+
+        #header-left { display: flex; flex-direction: column; gap: 1px; min-width: 190px; }
+        #date-label   { font-size: 11px; color: var(--text-muted); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+        #time-label   { font-size: 26px; font-weight: 700; letter-spacing: -0.03em; line-height: 1; }
+
+        #header-center { text-align: center; flex: 1; }
+        #day-title    { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+        #week-range   { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+        #weather-widget {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: var(--surface2);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 8px 14px;
+            min-width: 190px;
+            justify-content: flex-end;
+        }
+        #weather-icon { font-size: 26px; line-height: 1; }
+        #weather-temp { font-size: 22px; font-weight: 700; line-height: 1; }
+        #weather-right { display: flex; flex-direction: column; align-items: flex-start; }
+        #weather-desc { font-size: 10px; color: var(--text-dim); white-space: nowrap; }
+        #weather-hi-lo { font-size: 10px; color: var(--text-muted); margin-top: 1px; }
+
+        /* ─── MAIN ───────────────────────────────────────── */
+        #main {
+            display: grid;
+            grid-template-columns: 268px 1fr;
+            overflow: hidden;
+            min-height: 0;  /* critical for flex/grid children */
+        }
+
+        /* ─── SIDEBAR ────────────────────────────────────── */
+        #sidebar {
+            background: var(--surface);
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            min-height: 0;
+        }
+
+        .sidebar-header {
+            padding: 10px 14px 8px;
+            border-bottom: 1px solid var(--border);
+            background: var(--surface2);
+        }
+
+        .section-label {
+            font-size: 9px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.12em;
+            color: var(--text-muted);
+            margin-bottom: 5px;
+        }
+
+        #now-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text);
+            background: var(--surface3);
+            border-radius: 8px;
+            padding: 4px 8px;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        #now-pill .now-dot {
+            width: 7px; height: 7px;
+            border-radius: 50%;
+            background: #10B981;
+            flex-shrink: 0;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50%       { opacity: 0.4; }
+        }
+
+        #today-scroll {
+            flex: 1;
+            overflow-y: auto;
+            padding: 10px 12px;
+            min-height: 0;  /* lets flex child shrink properly */
+        }
+
+        .t-event {
+            display: flex;
+            gap: 8px;
+            align-items: flex-start;
+            margin-bottom: 8px;
+            padding: 8px 9px;
+            border-radius: 9px;
+            background: var(--surface2);
+            border-left: 3px solid transparent;
+            transition: opacity 0.2s;
+        }
+        .t-event.past      { opacity: 0.35; }
+        .t-event.current   { background: var(--surface3); }
+        .t-event.current   { box-shadow: 0 0 0 1px var(--border-bright); }
+
+        .t-event-time  { font-size: 10px; color: var(--text-dim); min-width: 46px; padding-top: 2px; line-height: 1.3; }
+        .t-event-body  { flex: 1; overflow: hidden; }
+        .t-event-title { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .t-event-cal   { font-size: 10px; margin-top: 1px; }
+
+        /* ─── KEY THIS WEEK ─────────────────────────── */
+        #highlights-panel {
+            border-bottom: 1px solid var(--border);
+            padding: 10px 12px;
+            background: var(--surface);
+            flex-shrink: 0;
+        }
+        .highlight-card {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            padding: 7px 8px;
+            border-radius: 8px;
+            background: var(--surface2);
+            border-left: 3px solid transparent;
+            margin-bottom: 6px;
+        }
+        .highlight-card:last-child { margin-bottom: 0; }
+        .highlight-day {
+            font-size: 9px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--text-muted);
+            min-width: 24px;
+            padding-top: 2px;
+        }
+        .highlight-body { flex: 1; overflow: hidden; }
+        .highlight-title {
+            font-size: 12px;
+            font-weight: 700;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .highlight-meta { font-size: 10px; color: var(--text-muted); margin-top: 1px; }
+        .highlight-badge {
+            font-size: 9px;
+            font-weight: 700;
+            padding: 2px 5px;
+            border-radius: 4px;
+            background: rgba(255,255,255,0.07);
+            color: var(--text-dim);
+            white-space: nowrap;
+            align-self: center;
+        }
+
+        /* Asana */
+        #asana-panel {
+            border-top: 1px solid var(--border);
+            padding: 10px 12px;
+            background: var(--surface);
+            display: none;
+        }
+        .asana-task {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            margin-bottom: 7px;
+            padding: 5px 7px;
+            border-radius: 7px;
+            background: var(--surface2);
+            font-size: 11px;
+        }
+        .asana-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--cal-media); margin-top: 4px; flex-shrink: 0; }
+        .asana-title { font-weight: 500; }
+        .asana-due   { font-size: 9px; color: var(--text-muted); margin-top: 1px; }
+
+        /* ─── WEEK GRID ──────────────────────────────────── */
+        #week-grid {
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            min-height: 0;
+        }
+
+        #week-header {
+            display: grid;
+            grid-template-columns: 36px repeat(7, 1fr);
+            border-bottom: 1px solid var(--border);
+            background: var(--surface);
+            flex-shrink: 0;
+        }
+
+        .wday-hdr {
+            padding: 8px 4px;
+            text-align: center;
+            border-left: 1px solid var(--border);
+        }
+        .wday-hdr:first-child { border-left: none; }
+        .wday-name { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.09em; color: var(--text-muted); }
+        .wday-num  { font-size: 18px; font-weight: 700; line-height: 1.1; margin-top: 2px; }
+
+        .wday-hdr.today .wday-num {
+            background: var(--cal-work);
+            color: #fff;
+            border-radius: 50%;
+            width: 30px; height: 30px;
+            display: inline-flex;
+            align-items: center; justify-content: center;
+        }
+
+        #week-body-wrap {
+            flex: 1;
+            overflow-y: auto;
+            overflow-x: hidden;
+            position: relative;
+            min-height: 0;  /* critical: lets flex child shrink below content size */
+        }
+
+        #week-body {
+            display: grid;
+            grid-template-columns: 36px repeat(7, 1fr);
+        }
+
+        .time-gutter {
+            display: flex;
+            flex-direction: column;
+        }
+        .time-slot {
+            height: 52px;
+            font-size: 9px;
+            color: var(--text-muted);
+            text-align: right;
+            padding-right: 6px;
+            padding-top: 2px;
+            flex-shrink: 0;
+        }
+
+        .day-col {
+            border-left: 1px solid var(--border);
+            position: relative;
+        }
+        .hour-row {
+            height: 52px;
+            border-bottom: 1px solid rgba(255,255,255,0.025);
+        }
+        .hour-row.half-mark {
+            border-bottom: 1px dashed rgba(255,255,255,0.015);
+        }
+
+        .grid-event {
+            position: absolute;
+            left: 2px; right: 2px;
+            border-radius: 5px;
+            padding: 2px 5px;
+            overflow: hidden;
+            cursor: default;
+            z-index: 2;
+            border: 1px solid rgba(255,255,255,0.08);
+        }
+        .grid-event-title { font-size: 10px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .grid-event-time  { font-size: 9px; color: rgba(255,255,255,0.65); }
+
+        #now-line {
+            position: absolute;
+            left: 0; right: 0;
+            height: 2px;
+            background: var(--red);
+            z-index: 10;
+            pointer-events: none;
+        }
+        #now-line::before {
+            content: '';
+            position: absolute;
+            left: -1px; top: -3px;
+            width: 8px; height: 8px;
+            border-radius: 50%;
+            background: var(--red);
+        }
+
+        /* ─── FOOTER ─────────────────────────────────────── */
+        #footer {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 18px;
+            padding: 0 20px;
+            background: var(--surface);
+            border-top: 1px solid var(--border);
+            position: relative;
+        }
+        .leg-item  { display: flex; align-items: center; gap: 5px; font-size: 10px; color: var(--text-dim); font-weight: 500; }
+        .leg-dot   { width: 9px; height: 9px; border-radius: 3px; flex-shrink: 0; }
+        #updated   { position: absolute; right: 14px; font-size: 9px; color: var(--text-muted); }
+
+        /* ─── AUTH SCREEN ────────────────────────────────── */
+        #auth-screen {
+            position: fixed; inset: 0;
+            background: var(--bg);
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            gap: 20px; z-index: 200;
+        }
+        .auth-logo  { font-size: 52px; }
+        .auth-title { font-size: 30px; font-weight: 800; letter-spacing: -0.03em; }
+        .auth-sub   { font-size: 14px; color: var(--text-dim); text-align: center; max-width: 360px; line-height: 1.5; }
+        .auth-btns  { display: flex; flex-direction: column; gap: 10px; width: 280px; margin-top: 8px; }
+
+        .btn {
+            padding: 13px 24px;
+            border-radius: 12px; border: none;
+            font-size: 14px; font-weight: 600;
+            cursor: pointer;
+            display: flex; align-items: center; justify-content: center; gap: 10px;
+            transition: opacity 0.15s;
+        }
+        .btn:active { opacity: 0.8; }
+        .btn-google  { background: #fff; color: #222; }
+        .btn-ms      { background: #0078D4; color: #fff; }
+        .btn-skip    { background: transparent; color: var(--text-dim); border: 1px solid var(--border-bright); font-size: 13px; }
+        .auth-note   { font-size: 11px; color: var(--text-muted); text-align: center; }
+
+        /* ─── SCROLLBAR ──────────────────────────────────── */
+        ::-webkit-scrollbar       { width: 3px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: var(--border-bright); border-radius: 2px; }
+    </style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════
+     APP SHELL (hidden until auth)
+═══════════════════════════════════════════════ -->
+<div id="app" style="display:none">
+
+    <!-- HEADER -->
+    <div id="header">
+        <div id="header-left">
+            <div id="date-label">Loading…</div>
+            <div id="time-label">--:--</div>
+        </div>
+        <div id="header-center">
+            <div id="day-title">--</div>
+            <div id="week-range">Week of --</div>
+        </div>
+        <div id="weather-widget">
+            <div id="weather-icon">⛅</div>
+            <div id="weather-temp">--°</div>
+            <div id="weather-right">
+                <div id="weather-desc">Loading…</div>
+                <div id="weather-hi-lo"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MAIN CONTENT -->
+    <div id="main">
+
+        <!-- SIDEBAR: Today -->
+        <div id="sidebar">
+            <div class="sidebar-header">
+                <div class="section-label">Today</div>
+                <div id="now-pill">
+                    <span class="now-dot"></span>
+                    <span id="now-text">Loading events…</span>
+                </div>
+            </div>
+            <div id="highlights-panel">
+                <div class="section-label">Key This Week</div>
+                <div id="highlights-list"></div>
+            </div>
+            <div id="today-scroll"></div>
+            <div id="asana-panel">
+                <div class="section-label">This Week · Asana</div>
+                <div id="asana-tasks"></div>
+            </div>
+        </div>
+
+        <!-- WEEK GRID -->
+        <div id="week-grid">
+            <div id="week-header">
+                <div></div><!-- gutter spacer -->
+                <!-- day headers injected -->
+            </div>
+            <div id="week-body-wrap">
+                <div id="week-body">
+                    <!-- time gutter + day columns injected -->
+                </div>
+            </div>
+        </div>
+
+    </div><!-- /main -->
+
+    <!-- FOOTER / LEGEND -->
+    <div id="footer">
+        <div class="leg-item"><div class="leg-dot" style="background:var(--cal-work)"></div>Daniel Work</div>
+        <div class="leg-item"><div class="leg-dot" style="background:var(--cal-training)"></div>Training</div>
+        <div class="leg-item"><div class="leg-dot" style="background:var(--cal-media)"></div>Daniel Day Media</div>
+        <div class="leg-item"><div class="leg-dot" style="background:var(--cal-bwork)"></div>Bethany Work</div>
+        <div class="leg-item"><div class="leg-dot" style="background:var(--cal-family)"></div>Family</div>
+        <div class="leg-item" id="outlook-legend" style="display:none"><div class="leg-dot" style="background:var(--cal-outlook)"></div>Outlook</div>
+        <div id="updated"></div>
+    </div>
+
+</div><!-- /app -->
+
+
+<!-- ═══════════════════════════════════════════════
+     AUTH SCREEN
+═══════════════════════════════════════════════ -->
+<div id="auth-screen">
+    <div class="auth-logo">📅</div>
+    <div class="auth-title">Day Dashboard</div>
+    <div class="auth-sub">Your week at a glance — work, training, family, and more.</div>
+    <div class="auth-btns">
+        <button class="btn btn-google" onclick="signInGoogle()">
+            <svg width="18" height="18" viewBox="0 0 24 24">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+            </svg>
+            Sign in with Google Calendar
+        </button>
+        <button class="btn btn-ms" onclick="signInMicrosoft()">
+            <svg width="18" height="18" viewBox="0 0 21 21">
+                <rect x="1" y="1" width="9" height="9" fill="#f25022"/>
+                <rect x="11" y="1" width="9" height="9" fill="#7fba00"/>
+                <rect x="1" y="11" width="9" height="9" fill="#00a4ef"/>
+                <rect x="11" y="11" width="9" height="9" fill="#ffb900"/>
+            </svg>
+            Sign in with Outlook / Teams
+        </button>
+        <button class="btn btn-skip" onclick="launchDemo()">
+            ✦ View Demo Mode
+        </button>
+    </div>
+    <div class="auth-note">First time? See SETUP_GUIDE.md for API key instructions.</div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════
+     JAVASCRIPT
+═══════════════════════════════════════════════ -->
+<script>
+"use strict";
+
+// ──────────────────────────────────────────────────
+// ★ CONFIGURATION  — fill these in after reading SETUP_GUIDE.md
+// ──────────────────────────────────────────────────
+const CFG = {
+    googleClientId:    '514218677635-1og4h76h74mq4v2sa8qghf28fskn1i56.apps.googleusercontent.com',
+    microsoftClientId: 'REPLACE_WITH_MICROSOFT_CLIENT_ID',
+    weatherKey:        'REPLACE_WITH_OPENWEATHERMAP_KEY',
+    asanaToken:        '',          // optional
+    asanaWorkspace:    '',          // optional — your Asana workspace GID
+
+    zip:      '80120',
+    timezone: 'America/Denver',
+
+    // ── Google Calendar IDs ───────────────────────
+    // After signing in with Google, find each calendar's ID in:
+    // Google Calendar → Settings → [calendar name] → "Calendar ID"
+    calIds: {
+        danielWork:     '',  // Daniel Work comes via Outlook (dday@densem.edu) — Microsoft sign-in
+        danielTraining: 'l0s1s0df1hfp35ra6ab318l86ki3esr0@import.calendar.google.com',  // TrainingPeaks ✓
+        danielMedia:    'danieldaymedia@gmail.com',   // Primary / Daniel Day Media ✓
+        bethanyWork:    '',  // TBD — Bethany will create & share; paste her calendar ID here
+        bethanyFamily:  'bethanygraceday@gmail.com',  // Bethany / Family ✓
+    },
+};
+
+// Calendar display meta
+const CALS = {
+    danielWork:     { name: 'Daniel Work',      color: '#3B82F6' },
+    danielTraining: { name: 'Training',          color: '#10B981' },
+    danielMedia:    { name: 'Daniel Day Media',  color: '#F59E0B' },
+    bethanyWork:    { name: 'Bethany Work',      color: '#8B5CF6' },
+    bethanyFamily:  { name: 'Family',            color: '#EC4899' },
+    outlook:        { name: 'Outlook',           color: '#0EA5E9' },
+};
+
+// Grid constants
+const H_START  = 5;   // 5 AM
+const H_END    = 22;  // 10 PM
+const H_PX     = 52;  // pixels per hour
+
+// ──────────────────────────────────────────────────
+// STATE
+// ──────────────────────────────────────────────────
+const S = {
+    gToken:       localStorage.getItem('g_tok')  || null,
+    gExpiry:      +localStorage.getItem('g_exp') || 0,
+    msToken:      localStorage.getItem('ms_tok') || null,
+    events:       [],
+    demoMode:     false,
+};
+
+// ──────────────────────────────────────────────────
+// UTILITIES
+// ──────────────────────────────────────────────────
+const DAY_NAMES  = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const MONTH_NAMES= ['January','February','March','April','May','June','July','August','September','October','November','December'];
+
+function getMonday(d) {
+    const r = new Date(d);
+    const day = r.getDay();
+    r.setDate(r.getDate() - (day === 0 ? 6 : day - 1));
+    r.setHours(0,0,0,0);
+    return r;
+}
+
+function weekDays(d) {
+    const mon = getMonday(d);
+    return Array.from({length:7}, (_,i) => { const x=new Date(mon); x.setDate(x.getDate()+i); return x; });
+}
+
+function sameDay(a, b) { return a.toDateString() === b.toDateString(); }
+
+function fmt12(d) {
+    return d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true});
+}
+
+function fmtHour(h) {
+    if (h === 12) return '12p';
+    return h > 12 ? `${h-12}p` : `${h}a`;
+}
+
+// ──────────────────────────────────────────────────
+// CLOCK
+// ──────────────────────────────────────────────────
+function updateClock() {
+    const now = new Date();
+    const mon = getMonday(now);
+    const sun = new Date(mon); sun.setDate(sun.getDate()+6);
+
+    document.getElementById('time-label').textContent =
+        now.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',hour12:true});
+
+    document.getElementById('date-label').textContent =
+        `${DAY_NAMES[now.getDay()]} · ${MONTH_NAMES[now.getMonth()]} ${now.getDate()}, ${now.getFullYear()}`;
+
+    document.getElementById('day-title').textContent =
+        `${DAY_NAMES[now.getDay()]}, ${MONTH_NAMES[now.getMonth()]} ${now.getDate()}`;
+
+    const sameMonth = mon.getMonth() === sun.getMonth();
+    document.getElementById('week-range').textContent = sameMonth
+        ? `${MONTH_NAMES[mon.getMonth()]} ${mon.getDate()}–${sun.getDate()}`
+        : `${MONTH_NAMES[mon.getMonth()]} ${mon.getDate()} – ${MONTH_NAMES[sun.getMonth()]} ${sun.getDate()}`;
+}
+
+// ──────────────────────────────────────────────────
+// GOOGLE AUTH
+// ──────────────────────────────────────────────────
+let tokenClient;
+
+function initGoogleAuth() {
+    if (CFG.googleClientId.includes('REPLACE')) return;
+    tokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: CFG.googleClientId,
+        scope: 'https://www.googleapis.com/auth/calendar.readonly',
+        callback: resp => {
+            if (resp.error) { console.error('Google auth error', resp); return; }
+            S.gToken  = resp.access_token;
+            S.gExpiry = Date.now() + resp.expires_in * 1000;
+            localStorage.setItem('g_tok', S.gToken);
+            localStorage.setItem('g_exp', S.gExpiry);
+            showDashboard();
+            loadAll();
+        }
+    });
+}
+
+function signInGoogle() {
+    if (CFG.googleClientId.includes('REPLACE')) {
+        alert('Please open dashboard.html in a text editor and add your Google Client ID to the CFG section at the top.\n\nSee SETUP_GUIDE.md for step-by-step instructions.');
+        return;
+    }
+    tokenClient.requestAccessToken({ prompt: S.gToken ? '' : 'consent' });
+}
+
+function gTokenOk() { return S.gToken && Date.now() < S.gExpiry - 60000; }
+
+// ──────────────────────────────────────────────────
+// MICROSOFT AUTH (MSAL)
+// ──────────────────────────────────────────────────
+let msalApp;
+
+async function initMicrosoftAuth() {
+    if (CFG.microsoftClientId.includes('REPLACE')) return;
+    msalApp = new msal.PublicClientApplication({
+        auth: {
+            clientId:    CFG.microsoftClientId,
+            authority:   'https://login.microsoftonline.com/common',
+            redirectUri: window.location.href.split('?')[0],
+        },
+        cache: { cacheLocation: 'localStorage' }
+    });
+    await msalApp.initialize();
+    const result = await msalApp.handleRedirectPromise();
+    if (result) {
+        S.msToken = result.accessToken;
+        localStorage.setItem('ms_tok', S.msToken);
+    }
+}
+
+async function signInMicrosoft() {
+    if (CFG.microsoftClientId.includes('REPLACE')) {
+        // Just continue without Outlook
+        showDashboard();
+        loadAll();
+        return;
+    }
+    try {
+        const login = await msalApp.loginPopup({ scopes: ['Calendars.Read','User.Read'] });
+        const tok   = await msalApp.acquireTokenSilent({ scopes: ['Calendars.Read'], account: login.account });
+        S.msToken = tok.accessToken;
+        localStorage.setItem('ms_tok', S.msToken);
+        showDashboard();
+        loadAll();
+    } catch(e) {
+        console.error('MS auth:', e);
+        showDashboard();
+        loadAll();
+    }
+}
+
+// ──────────────────────────────────────────────────
+// GOOGLE CALENDAR API
+// ──────────────────────────────────────────────────
+async function gFetch(calId, tMin, tMax) {
+    if (!gTokenOk() || calId.includes('REPLACE')) return [];
+    const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calId)}/events`
+        + `?timeMin=${tMin}&timeMax=${tMax}&singleEvents=true&orderBy=startTime&maxResults=150`;
+    try {
+        const r = await fetch(url, { headers: { Authorization: `Bearer ${S.gToken}` }});
+        if (!r.ok) throw new Error(r.status);
+        return (await r.json()).items || [];
+    } catch(e) { console.warn(`gCal ${calId}:`, e); return []; }
+}
+
+async function loadGoogleEvents() {
+    const now  = new Date();
+    const tMin = getMonday(now).toISOString();
+    const tMax = (() => { const d=getMonday(now); d.setDate(d.getDate()+7); return d.toISOString(); })();
+
+    const results = await Promise.all(
+        Object.entries(CFG.calIds).map(([key, id]) =>
+            gFetch(id, tMin, tMax).then(evts => evts.map(ev => normalizeG(ev, key)))
+        )
+    );
+    return results.flat();
+}
+
+function normalizeG(ev, calKey) {
+    const allDay = !ev.start.dateTime;
+    return {
+        id:      ev.id,
+        title:   ev.summary || '(No title)',
+        start:   allDay ? new Date(ev.start.date) : new Date(ev.start.dateTime),
+        end:     allDay ? new Date(ev.end.date)   : new Date(ev.end.dateTime),
+        allDay,
+        color:   CALS[calKey].color,
+        calName: CALS[calKey].name,
+        calKey,
+    };
+}
+
+// ──────────────────────────────────────────────────
+// MICROSOFT GRAPH (Outlook / Teams)
+// ──────────────────────────────────────────────────
+async function loadOutlookEvents() {
+    if (!S.msToken) return [];
+    const mon = getMonday(new Date());
+    const end = new Date(mon); end.setDate(end.getDate()+7);
+    const url = `https://graph.microsoft.com/v1.0/me/calendarView?startDateTime=${mon.toISOString()}&endDateTime=${end.toISOString()}&$top=150&$select=subject,start,end,isAllDay`;
+    try {
+        const r = await fetch(url, { headers: { Authorization: `Bearer ${S.msToken}` }});
+        if (!r.ok) throw new Error(r.status);
+        const data = await r.json();
+        document.getElementById('outlook-legend').style.display = 'flex';
+        return (data.value||[]).map(ev => ({
+            id:      ev.id,
+            title:   ev.subject || '(No title)',
+            start:   new Date(ev.start.dateTime + (ev.start.timeZone==='UTC'?'Z':'')),
+            end:     new Date(ev.end.dateTime   + (ev.end.timeZone  ==='UTC'?'Z':'')),
+            allDay:  ev.isAllDay,
+            color:   CALS.outlook.color,
+            calName: 'Outlook',
+            calKey:  'outlook',
+        }));
+    } catch(e) { console.warn('Outlook:', e); return []; }
+}
+
+// ──────────────────────────────────────────────────
+// WEATHER
+// ──────────────────────────────────────────────────
+const WEATHER_ICONS = {
+    t: '⛈️', d: '🌧️', r: '🌧️', s: '❄️', a: '🌫️',
+    clear: '☀️', few: '🌤️', cloud: '☁️',
+};
+
+function weatherEmoji(id) {
+    if (id >= 200 && id < 300) return '⛈️';
+    if (id >= 300 && id < 400) return '🌦️';
+    if (id >= 500 && id < 600) return '🌧️';
+    if (id >= 600 && id < 700) return '❄️';
+    if (id >= 700 && id < 800) return '🌫️';
+    if (id === 800)             return '☀️';
+    if (id === 801)             return '🌤️';
+    if (id <= 803)              return '⛅';
+    return '☁️';
+}
+
+async function loadWeather() {
+    if (CFG.weatherKey.includes('REPLACE')) {
+        setWeatherUI('⛅','--°F','Add weather key','');
+        return;
+    }
+    try {
+        const r  = await fetch(`https://api.openweathermap.org/data/2.5/weather?zip=${CFG.zip},us&appid=${CFG.weatherKey}&units=imperial`);
+        const d  = await r.json();
+        const em = weatherEmoji(d.weather[0].id);
+        const t  = Math.round(d.main.temp);
+        const fl = Math.round(d.main.feels_like);
+        const hi = Math.round(d.main.temp_max);
+        const lo = Math.round(d.main.temp_min);
+        const desc = d.weather[0].description.replace(/\b\w/g, c => c.toUpperCase());
+        setWeatherUI(em, `${t}°F`, desc + ` · Feels ${fl}°`, `H:${hi}° L:${lo}°`);
+    } catch(e) {
+        console.warn('Weather:', e);
+        setWeatherUI('🌡️','--°F','Weather unavailable','');
+    }
+}
+
+function setWeatherUI(icon, temp, desc, hilo) {
+    document.getElementById('weather-icon').textContent  = icon;
+    document.getElementById('weather-temp').textContent  = temp;
+    document.getElementById('weather-desc').textContent  = desc;
+    document.getElementById('weather-hi-lo').textContent = hilo;
+}
+
+// ──────────────────────────────────────────────────
+// ASANA (optional)
+// ──────────────────────────────────────────────────
+async function loadAsana() {
+    if (!CFG.asanaToken || !CFG.asanaWorkspace) return;
+    const endDate = new Date(); endDate.setDate(endDate.getDate()+7);
+    const due = endDate.toISOString().split('T')[0];
+    try {
+        const r = await fetch(
+            `https://app.asana.com/api/1.0/tasks?workspace=${CFG.asanaWorkspace}&assignee=me&completed_since=now&due_on.before=${due}&opt_fields=name,due_on`,
+            { headers: { Authorization: `Bearer ${CFG.asanaToken}`, Accept:'application/json' }}
+        );
+        const d = await r.json();
+        if (!d.data?.length) return;
+        const panel = document.getElementById('asana-panel');
+        panel.style.display = 'block';
+        document.getElementById('asana-tasks').innerHTML = d.data.slice(0,8).map(t => `
+            <div class="asana-task">
+                <div class="asana-dot"></div>
+                <div>
+                    <div class="asana-title">${esc(t.name)}</div>
+                    ${t.due_on ? `<div class="asana-due">Due ${t.due_on}</div>` : ''}
+                </div>
+            </div>
+        `).join('');
+    } catch(e) { console.warn('Asana:', e); }
+}
+
+function esc(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ──────────────────────────────────────────────────
+// DEMO DATA
+// ──────────────────────────────────────────────────
+function genDemo() {
+    const days = weekDays(new Date());
+    const templates = [
+        {d:0, title:'Morning Ride 90min',       key:'danielTraining', h:6,  m:0,  dur:90},
+        {d:0, title:'Team Standup',              key:'danielWork',     h:9,  m:0,  dur:30},
+        {d:0, title:'Client Strategy Session',   key:'danielWork',     h:10, m:30, dur:60},
+        {d:0, title:'Bethany: Yoga',             key:'bethanyFamily',  h:9,  m:0,  dur:60},
+        {d:1, title:'Strength & Conditioning',   key:'danielTraining', h:6,  m:30, dur:60},
+        {d:1, title:'Podcast Edit — DDM',        key:'danielMedia',    h:10, m:0,  dur:90},
+        {d:1, title:'Weekly Review',             key:'danielWork',     h:14, m:0,  dur:60},
+        {d:1, title:'Bethany Work — All Hands',  key:'bethanyWork',    h:9,  m:0,  dur:60},
+        {d:2, title:'Run: Tempo 8mi',            key:'danielTraining', h:6,  m:0,  dur:70},
+        {d:2, title:'1:1 with Manager',          key:'danielWork',     h:9,  m:0,  dur:30},
+        {d:2, title:'Content Recording',         key:'danielMedia',    h:14, m:0,  dur:120},
+        {d:2, title:'Family Dinner',             key:'bethanyFamily',  h:18, m:30, dur:90},
+        {d:3, title:'Swim: 3000m',               key:'danielTraining', h:5,  m:45, dur:60},
+        {d:3, title:'Product Review',            key:'danielWork',     h:11, m:0,  dur:60},
+        {d:3, title:'Bethany: Book Club',        key:'bethanyFamily',  h:19, m:0,  dur:120},
+        {d:4, title:'Long Run — 12mi',           key:'danielTraining', h:6,  m:0,  dur:100},
+        {d:4, title:'End of Week Wrap-up',       key:'danielWork',     h:15, m:0,  dur:60},
+        {d:4, title:'Date Night',                key:'bethanyFamily',  h:18, m:0,  dur:180},
+        {d:5, title:'Long Ride 3hr',             key:'danielTraining', h:7,  m:0,  dur:180},
+        {d:5, title:'Bethany Work — Deadline',   key:'bethanyWork',    h:10, m:0,  dur:60},
+        {d:6, title:'Family Brunch',             key:'bethanyFamily',  h:10, m:0,  dur:90},
+        {d:6, title:'Rest / Recovery',           key:'danielTraining', h:8,  m:0,  dur:30},
+    ];
+    return templates.map(t => {
+        const start = new Date(days[t.d]);
+        start.setHours(t.h, t.m, 0, 0);
+        const end = new Date(start);
+        end.setMinutes(end.getMinutes() + t.dur);
+        return { id:`demo-${t.d}-${t.title}`, title:t.title, start, end, allDay:false,
+                 color: CALS[t.key].color, calName: CALS[t.key].name, calKey: t.key };
+    });
+}
+
+function launchDemo() {
+    S.demoMode = true;
+    S.events = genDemo();
+    setWeatherUI('⛅','52°F','Partly Cloudy · Demo Mode','H:58° L:44°');
+    showDashboard();
+    renderAll();
+}
+
+// ──────────────────────────────────────────────────
+// LOAD ALL LIVE DATA
+// ──────────────────────────────────────────────────
+async function loadAll() {
+    const [gEvts, msEvts] = await Promise.all([
+        loadGoogleEvents(),
+        loadOutlookEvents(),
+        loadWeather(),
+        loadAsana(),
+    ]);
+    S.events = [...gEvts, ...msEvts];
+    renderAll();
+    document.getElementById('updated').textContent =
+        `↻ ${new Date().toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit'})}`;
+}
+
+// ──────────────────────────────────────────────────
+// RENDER — WEEK HEADER
+// ──────────────────────────────────────────────────
+function renderWeekHeader() {
+    const now  = new Date();
+    const days = weekDays(now);
+    const hdr  = document.getElementById('week-header');
+    // remove old day headers (keep gutter spacer)
+    while (hdr.children.length > 1) hdr.removeChild(hdr.lastChild);
+
+    days.forEach((d, i) => {
+        const isToday = sameDay(d, now);
+        const el = document.createElement('div');
+        el.className = 'wday-hdr' + (isToday ? ' today' : '');
+        el.innerHTML = `
+            <div class="wday-name">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i]}</div>
+            <div class="wday-num">${d.getDate()}</div>
+        `;
+        hdr.appendChild(el);
+    });
+}
+
+// ──────────────────────────────────────────────────
+// RENDER — WEEK BODY
+// ──────────────────────────────────────────────────
+function renderWeekBody() {
+    const now  = new Date();
+    const days = weekDays(now);
+    const body = document.getElementById('week-body');
+    body.innerHTML = '';
+
+    // ── Time gutter ──────────────────────────
+    const gutter = document.createElement('div');
+    gutter.className = 'time-gutter';
+    for (let h = H_START; h <= H_END; h++) {
+        const row = document.createElement('div');
+        row.className = 'time-slot';
+        row.textContent = fmtHour(h);
+        gutter.appendChild(row);
+    }
+    body.appendChild(gutter);
+
+    // ── Day columns ──────────────────────────
+    days.forEach((day, di) => {
+        const col = document.createElement('div');
+        col.className = 'day-col';
+
+        // background grid
+        for (let h = H_START; h <= H_END; h++) {
+            const row = document.createElement('div');
+            row.className = 'hour-row';
+            col.appendChild(row);
+        }
+
+        // events
+        const dayEvts = S.events.filter(ev => !ev.allDay && sameDay(ev.start, day));
+
+        // Collision layout: assign columns
+        const laid = layoutEvents(dayEvts);
+
+        laid.forEach(({ ev, col: evCol, totalCols }) => {
+            const sh  = ev.start.getHours() + ev.start.getMinutes()/60;
+            const eh  = ev.end.getHours()   + ev.end.getMinutes()/60;
+            const top    = (sh - H_START) * H_PX;
+            const height = Math.max((eh - sh) * H_PX, 18);
+            if (sh < H_START || sh > H_END) return;
+
+            const w    = (100 / totalCols);
+            const left = evCol * w;
+            const el   = document.createElement('div');
+            el.className = 'grid-event';
+            el.style.cssText = `
+                top:${top}px; height:${height}px;
+                left:calc(${left}% + 2px); width:calc(${w}% - 4px);
+                background:${ev.color}CC;
+                border-left:3px solid ${ev.color};
+            `;
+            el.innerHTML = `
+                <div class="grid-event-title">${esc(ev.title)}</div>
+                ${height > 26 ? `<div class="grid-event-time">${fmt12(ev.start)}</div>` : ''}
+            `;
+            col.appendChild(el);
+        });
+
+        // Now-line on today
+        if (sameDay(day, now)) {
+            const nowH = now.getHours() + now.getMinutes()/60;
+            if (nowH >= H_START && nowH <= H_END) {
+                const line = document.createElement('div');
+                line.id = 'now-line';
+                line.style.top = `${(nowH - H_START) * H_PX}px`;
+                col.appendChild(line);
+            }
+        }
+
+        body.appendChild(col);
+    });
+
+    // Scroll to 1hr before now (or 7am)
+    setTimeout(() => {
+        const scrollTo = Math.max(now.getHours() - 1, H_START);
+        document.getElementById('week-body-wrap').scrollTop = (scrollTo - H_START) * H_PX;
+    }, 50);
+}
+
+// Simple event collision layout
+function layoutEvents(evts) {
+    const sorted = [...evts].sort((a,b) => a.start - b.start);
+    const groups = [];
+    sorted.forEach(ev => {
+        let placed = false;
+        for (const grp of groups) {
+            if (!grp.some(g => g.end > ev.start)) {
+                grp.push(ev); placed = true; break;
+            }
+        }
+        if (!placed) groups.push([ev]);
+    });
+
+    const result = [];
+    // Find max overlap at any point for total column count
+    sorted.forEach(ev => {
+        let evCol = 0;
+        let totalCols = 1;
+        // count overlapping events
+        const overlapping = sorted.filter(o => o !== ev && o.start < ev.end && o.end > ev.start);
+        totalCols = overlapping.length + 1;
+        // assign column
+        const usedCols = overlapping.map(o => result.find(r => r.ev === o)?.col ?? -1).filter(c => c >= 0);
+        while (usedCols.includes(evCol)) evCol++;
+        result.push({ ev, col: evCol, totalCols });
+    });
+    return result;
+}
+
+// ──────────────────────────────────────────────────
+// RENDER — SIDEBAR (Today)
+// ──────────────────────────────────────────────────
+function renderSidebar() {
+    const now = new Date();
+    const todayEvts = S.events
+        .filter(ev => !ev.allDay && sameDay(ev.start, now))
+        .sort((a,b) => a.start - b.start);
+
+    const scroll = document.getElementById('today-scroll');
+    const nowText = document.getElementById('now-text');
+
+    if (!todayEvts.length) {
+        scroll.innerHTML = `<div style="color:var(--text-muted);font-size:12px;padding:12px 4px">No events today 🎉</div>`;
+        nowText.textContent = 'Clear schedule';
+        return;
+    }
+
+    const current = todayEvts.find(ev => ev.start <= now && ev.end > now);
+    const next    = todayEvts.find(ev => ev.start > now);
+
+    if (current) {
+        nowText.innerHTML = `<span style="color:#10B981">${esc(current.title)}</span>`;
+    } else if (next) {
+        const mins = Math.round((next.start - now) / 60000);
+        const label = mins < 60 ? `in ${mins}m` : `in ${Math.round(mins/60)}h`;
+        nowText.innerHTML = `<span style="color:#F59E0B">Next ${label}:</span> ${esc(next.title)}`;
+    } else {
+        nowText.textContent = 'Done for the day ✓';
+    }
+
+    scroll.innerHTML = todayEvts.map(ev => {
+        const past    = ev.end < now;
+        const isCur   = ev.start <= now && ev.end > now;
+        const durMin  = Math.round((ev.end - ev.start)/60000);
+        const durLabel = durMin >= 60 ? `${Math.floor(durMin/60)}h${durMin%60?durMin%60+'m':''}` : `${durMin}m`;
+        return `
+            <div class="t-event ${past?'past':''} ${isCur?'current':''}" style="border-left-color:${ev.color}">
+                <div class="t-event-time">${fmt12(ev.start)}<br><span style="color:var(--text-muted)">${durLabel}</span></div>
+                <div class="t-event-body">
+                    <div class="t-event-title">${esc(ev.title)}</div>
+                    <div class="t-event-cal" style="color:${ev.color}">${ev.calName}</div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+// ──────────────────────────────────────────────────
+// KEY THIS WEEK — scoring + render
+// ──────────────────────────────────────────────────
+const BIG_KEYWORDS = [
+    // Racing / competition
+    'race','tri','triathlon','marathon','half marathon','10k','5k','century',
+    'competition','game','match','tournament','championship',
+    // Training milestones
+    'long ride','long run','brick','tempo','interval','time trial',
+    // Work / professional
+    'deadline','presentation','interview','conference','summit','pitch',
+    'demo','launch','review board','board meeting','performance',
+    // Life / personal
+    'flight','travel','trip','anniversary','birthday','wedding','graduation',
+    'date night','date','surgery','appointment','closing',
+];
+
+function scoreEvent(ev) {
+    let score = 0;
+    const title  = ev.title.toLowerCase();
+    const durMin = (ev.end - ev.start) / 60000;
+
+    // All-day = almost always significant
+    if (ev.allDay) score += 12;
+
+    // Duration scoring
+    if (durMin >= 240) score += 9;
+    else if (durMin >= 180) score += 7;
+    else if (durMin >= 120) score += 5;
+    else if (durMin >= 90)  score += 3;
+
+    // Keyword matching
+    BIG_KEYWORDS.forEach(kw => {
+        if (title.includes(kw)) score += 6;
+    });
+
+    return score;
+}
+
+function badgeLabel(ev) {
+    const durMin = (ev.end - ev.start) / 60000;
+    if (ev.allDay) return 'All day';
+    if (durMin >= 180) return `${Math.round(durMin/60)}h`;
+    const title = ev.title.toLowerCase();
+    if (BIG_KEYWORDS.slice(0,14).some(k => title.includes(k))) return '★ Key';
+    return `${durMin}m`;
+}
+
+function renderHighlights() {
+    const now  = new Date();
+    const list = document.getElementById('highlights-list');
+    const DAY  = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+    const top = S.events
+        .filter(ev => ev.end > now)
+        .map(ev => ({ ...ev, score: scoreEvent(ev) }))
+        .filter(ev => ev.score > 0)
+        .sort((a, b) => b.score - a.score || a.start - b.start)
+        .slice(0, 4);
+
+    if (!top.length) {
+        list.innerHTML = `<div style="font-size:11px;color:var(--text-muted);padding:4px 0">Nothing flagged — enjoy a chill week!</div>`;
+        return;
+    }
+
+    list.innerHTML = top.map(ev => {
+        const dayLabel  = sameDay(ev.start, now) ? 'Today' : DAY[ev.start.getDay()];
+        const timeLabel = ev.allDay ? '' : fmt12(ev.start);
+        const badge     = badgeLabel(ev);
+        return `
+            <div class="highlight-card" style="border-left-color:${ev.color}">
+                <div class="highlight-day" style="color:${ev.color}">${dayLabel}</div>
+                <div class="highlight-body">
+                    <div class="highlight-title">${esc(ev.title)}</div>
+                    <div class="highlight-meta">${ev.calName}${timeLabel ? ' · ' + timeLabel : ''}</div>
+                </div>
+                <div class="highlight-badge">${badge}</div>
+            </div>
+        `;
+    }).join('');
+}
+
+// ──────────────────────────────────────────────────
+// RENDER ALL
+// ──────────────────────────────────────────────────
+function renderAll() {
+    renderWeekHeader();
+    renderWeekBody();
+    renderSidebar();
+    renderHighlights();
+}
+
+// ──────────────────────────────────────────────────
+// SHOW DASHBOARD
+// ──────────────────────────────────────────────────
+function showDashboard() {
+    document.getElementById('auth-screen').style.display = 'none';
+    document.getElementById('app').style.display = 'grid';
+}
+
+// ──────────────────────────────────────────────────
+// AUTO-REFRESH
+// ──────────────────────────────────────────────────
+function setupTimers() {
+    setInterval(updateClock, 1000);
+    setInterval(renderSidebar, 60000);           // sidebar "now" indicator every min
+    setInterval(() => {                           // re-render now-line every min
+        renderWeekBody();
+        renderSidebar();
+    }, 60000);
+    setInterval(() => {                           // full data reload every 5 min
+        if (!S.demoMode) loadAll();
+    }, 5 * 60 * 1000);
+    setInterval(() => {                           // weather every 15 min
+        if (!S.demoMode) loadWeather();
+    }, 15 * 60 * 1000);
+}
+
+// ──────────────────────────────────────────────────
+// INIT
+// ──────────────────────────────────────────────────
+async function init() {
+    updateClock();
+    setupTimers();
+
+    // Try to init auth libraries (they load async)
+    setTimeout(async () => {
+        try { initGoogleAuth(); } catch(e) { /* not loaded yet */ }
+        try { await initMicrosoftAuth(); } catch(e) {}
+    }, 1200);
+
+    // Auto-resume if Google token is still valid
+    if (gTokenOk()) {
+        showDashboard();
+        loadAll();
+    }
+}
+
+window.addEventListener('load', init);
+</script>
+</body>
+</html>
